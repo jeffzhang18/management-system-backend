@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { EntityManager, IsNull, Repository } from 'typeorm';
 import { CreateWorkRecordDto } from './dto/create-work-record.dto';
 import { CreateWorkRecordThemeDto } from './dto/create-work-record-theme.dto';
 import { ExportWorkRecordsQueryDto } from './dto/export-work-records-query.dto';
@@ -266,19 +266,28 @@ export class WorkRecordsService {
   async getRecordDetail(
     userIdInput: number | string,
     idInput: string | number,
+    manager?: EntityManager,
   ) {
     const userId = this.normalizeUserId(userIdInput);
     const recordId = this.normalizeNumericId(idInput, 'id');
 
-    const record = await this.findActiveRecordWithTheme(userId, recordId);
+    const record = await this.findActiveRecordWithTheme(
+      userId,
+      recordId,
+      manager,
+    );
     return this.mapRecordDetail(record);
   }
 
   async createRecord(
     userIdInput: number | string,
     payload: CreateWorkRecordDto,
+    manager?: EntityManager,
   ): Promise<RecordDetail> {
     const userId = this.normalizeUserId(userIdInput);
+    const recordRepository = manager
+      ? manager.getRepository(WorkRecord)
+      : this.workRecordRepository;
 
     const recordDate = this.normalizeDate(payload?.recordDate, 'recordDate');
     const title = this.normalizeTitle(payload?.title);
@@ -298,9 +307,9 @@ export class WorkRecordsService {
       payload?.contentMd,
       'contentMd',
     );
-    const theme = await this.resolveThemeForUser(userId, themeId);
+    const theme = await this.resolveThemeForUser(userId, themeId, manager);
 
-    const entity = this.workRecordRepository.create({
+    const entity = recordRepository.create({
       user_id: userId,
       record_date: recordDate,
       title,
@@ -310,8 +319,19 @@ export class WorkRecordsService {
       content_md: contentMd,
     });
 
-    const saved = await this.workRecordRepository.save(entity);
-    return this.getRecordDetail(userId, Number(saved.id));
+    const saved = await recordRepository.save(entity);
+    return this.getRecordDetail(userId, Number(saved.id), manager);
+  }
+
+  async assertThemeAvailable(
+    userIdInput: number | string,
+    themeIdInput: unknown,
+    manager?: EntityManager,
+  ): Promise<number> {
+    const userId = this.normalizeUserId(userIdInput);
+    const themeId = this.normalizeNumericId(themeIdInput, 'themeId');
+    await this.resolveThemeForUser(userId, themeId, manager);
+    return themeId;
   }
 
   async replaceRecord(
@@ -943,8 +963,15 @@ export class WorkRecordsService {
     return record;
   }
 
-  private async findActiveRecordWithTheme(userId: number, id: number) {
-    const record = await this.workRecordRepository
+  private async findActiveRecordWithTheme(
+    userId: number,
+    id: number,
+    manager?: EntityManager,
+  ) {
+    const recordRepository = manager
+      ? manager.getRepository(WorkRecord)
+      : this.workRecordRepository;
+    const record = await recordRepository
       .createQueryBuilder('record')
       .leftJoinAndSelect('record.theme', 'theme')
       .where('record.id = :id', { id })
@@ -959,9 +986,16 @@ export class WorkRecordsService {
     return record;
   }
 
-  private async resolveThemeForUser(userId: number, themeId?: number) {
+  private async resolveThemeForUser(
+    userId: number,
+    themeId?: number,
+    manager?: EntityManager,
+  ) {
+    const themeRepository = manager
+      ? manager.getRepository(WorkRecordTheme)
+      : this.workRecordThemeRepository;
     if (themeId !== undefined) {
-      const theme = await this.workRecordThemeRepository.findOne({
+      const theme = await themeRepository.findOne({
         where: { id: themeId },
       });
 
@@ -976,7 +1010,7 @@ export class WorkRecordsService {
       return theme;
     }
 
-    const fallbackTheme = await this.workRecordThemeRepository
+    const fallbackTheme = await themeRepository
       .createQueryBuilder('theme')
       .where('theme.owner_user_id = :userId AND theme.is_system = false', {
         userId,
