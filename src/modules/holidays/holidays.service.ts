@@ -369,6 +369,37 @@ export class HolidaysService {
     };
   }
 
+  async getHolidayCalendar(startDate: string, endDate: string) {
+    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+    if (
+      !datePattern.test(startDate ?? '') ||
+      !datePattern.test(endDate ?? '') ||
+      startDate > endDate
+    ) {
+      throw new BadRequestException('Invalid startDate or endDate');
+    }
+
+    const startYear = Number(startDate.slice(0, 4));
+    const endYear = Number(endDate.slice(0, 4));
+    if (endYear - startYear > 2) {
+      throw new BadRequestException('Date range is too large');
+    }
+
+    const years: number[] = [];
+    for (let year = startYear; year <= endYear; year += 1) {
+      years.push(year);
+    }
+
+    const results = await Promise.all(
+      years.map((year) => this.fetchHolidayYearSafe(year)),
+    );
+
+    return results
+      .flatMap((data) => data?.days ?? [])
+      .filter((day) => day.date >= startDate && day.date <= endDate)
+      .sort((first, second) => first.date.localeCompare(second.date));
+  }
+
   async getRemainingHoliday() {
     try {
       const year = this.getCurrentYear();

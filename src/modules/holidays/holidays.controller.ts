@@ -15,6 +15,17 @@ export class HolidaysController {
         return this.holidaysService.getAllHolidays()
     }
 
+    @Public()
+    @ApiQuery({ name: 'startDate', required: true, type: 'String', description: 'YYYY-MM-DD' })
+    @ApiQuery({ name: 'endDate', required: true, type: 'String', description: 'YYYY-MM-DD' })
+    @Get('calendar')
+    getHolidayCalendar(
+        @Query('startDate') startDate: string,
+        @Query('endDate') endDate: string,
+    ) {
+        return this.holidaysService.getHolidayCalendar(startDate, endDate);
+    }
+
     // 本年度剩余public holiday天数
     @Public()
     @Get('remaining-holiday')
